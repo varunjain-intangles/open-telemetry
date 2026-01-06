@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+
+  grafana:
+    container_name: grafana
+    hostname: grafana
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    image: grafana/grafana-oss:latest
+    ports:
+      - 13000:3000
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    
+  prometheus:
+    container_name: prometheus
+    hostname: prometheus
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus-config.yml:/etc/prometheus/prometheus.yml
+    command: --config.file=/etc/prometheus/prometheus.yml --no-scrape.adjust-timestamps --web.enable-otlp-receiver
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    
+  # Jaeger with Elasticsearch backend: Storage, processor, and UI
+  jaeger:
+    image: ${REGISTRY:-}jaegertracing/jaeger:${JAEGER_VERSION:-latest}
+    container_name: jaeger
+    command: ["--config", "/etc/jaeger/jaeger-v2-config.yaml"]
+    volumes:
+      - ./jaeger-v2-config.yaml:/etc/jaeger/jaeger-v2-config.yaml
+      - ./jaeger-ui.config.json:/etc/jaeger/config-ui.json
+    ports:
+      - "16686:16686"
+      # - "4317:4317"
+      # - "4318:4318"
+      - "6831:6831/udp" # UDP port for Jaeger agent
+      - "14268:14268" # HTTP port for spans
+    environment:
+      - LOG_LEVEL=debug
+      - SPAN_STORAGE_TYPE=elasticsearch
+      - ES_SERVER_URLS=http://host.docker.internal:9200
+      - ES_NUM_SHARDS=1
+      - ES_NUM_REPLICAS=0
+      - ES_MAX_SPAN_AGE=72h
+      - ES_BULK_SIZE=200
+      - ES_BULK_ACTIONS=1000
+      - ES_BULK_FLUSH_INTERVAL=200ms
+      - OTEL_ELASTIC_API_KEY=V2d3Z1FKc0J1elNvZEtlSEVvTE46SnFzZHdTRWVOdEU0RDhyVERDOXZNZw==
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    
+  # OpenTelemetry Collector: Receives, processes, and exports telemetry data
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    hostname: otel-collector
+    command:
+      - "--config=/etc/otel-collector-config.yaml"
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - 1888:1888 # pprof extension
+      - 9464:9464 # Prometheus metrics exposed by the Collector
+      - 8889:8889 # Prometheus exporter metrics
+      - 13133:13133 # health_check extension
+      - 4317:4317 # OTLP gRPC receiver
+      - 4318:4318 # OTLP http receiver
+      - 55679:55679 # zpages extension
+    depends_on:
+      - jaeger
+    environment:
+      - GOGC=80
+      - OTEL_ELASTIC_API_KEY=V2d3Z1FKc0J1elNvZEtlSEVvTE46SnFzZHdTRWVOdEU0RDhyVERDOXZNZw==
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    
+networks:
+  default:
+    name: otel-network
+    driver: bridge

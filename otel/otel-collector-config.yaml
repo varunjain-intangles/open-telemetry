@@ -1,0 +1,126 @@
+# OpenTelemetry Collector Configuration
+# This configuration receives telemetry from the application and exports it to Jaeger
+
+receivers:
+  # OTLP receiver - receives traces from applications
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # Zipkin receiver - backward compatibility
+  # zipkin:
+  #   endpoint: 0.0.0.0:9411
+
+  # Jaeger receiver - backward compatibility
+  # jaeger:
+  #   protocols:
+  #     grpc:
+  #       endpoint: 0.0.0.0:14250
+  #     thrift_http:
+  #       endpoint: 0.0.0.0:14268
+  #     thrift_compact:
+  #       endpoint: 0.0.0.0:6831
+
+processors:
+  # Memory limiter - prevent collector from consuming too much memory
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 1024
+    spike_limit_mib: 256
+
+  # Batch processor - efficiently batch and export spans
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+  # Add attributes to spans
+  attributes:
+    actions:
+      - key: collector.environment
+        value: local
+        action: upsert
+      - key: collector.version
+        value: '1.0'
+        action: upsert
+  
+  resource:
+    attributes:
+      - action: upsert
+        # key: "elasticsearch.index.prefix"
+        key: "data_stream.dataset"
+        from_attribute: "service.name"
+
+  # Resource detection - automatically detect resource attributes
+  resourcedetection/system:
+    detectors: [system, os]
+    override: false
+
+  filter:
+    traces:
+      span:
+        - 'attributes["restify.type"] == "middleware1"'
+
+exporters:
+  # Jaeger exporter - sends traces to Jaeger
+  otlp:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  # debug exporter - for debugging purposes
+  debug:
+    verbosity: detailed
+  
+  # Prometheus exporter for metrics
+  prometheus:
+    endpoint: "0.0.0.0:9464"
+
+  # Elasticsearch exporter - sends traces to Elasticsearch
+  elasticsearch:
+    endpoint: http://host.docker.internal:9200
+    headers:
+      Authorization: "ApiKey ${OTEL_ELASTIC_API_KEY}"
+    # auth:
+    #   authenticator: basicauth
+      # api_key: ${ELASTIC_API_KEY} # UjlLSE41c0JkUHNuTXliTlA1Wjg6YVBUazdTbUpDUVdDNm82QURDODRZZw==
+    mapping:
+      mode: otel
+    # telemetry: 
+    #   log_request_body: true
+    #   log_response_body: true
+extensions:
+  basicauth:
+    client_auth:
+      username: elastic
+      password: changeme
+  health_check:
+    endpoint: 0.0.0.0:13133
+  pprof:
+    endpoint: 0.0.0.0:1777
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+service:
+  extensions: [health_check, pprof, zpages, basicauth]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [elasticsearch]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, attributes, filter]
+      exporters: [otlp]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus] #debug
+
+  telemetry:
+    # logs:
+    #   level: debug
+    # metrics:
+    #   level: detailed
