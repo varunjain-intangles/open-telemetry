@@ -66,10 +66,28 @@ processors:
 
 exporters:
   # Jaeger exporter - sends traces to Jaeger
-  otlp:
+  otlp/jaeger:
     endpoint: jaeger:4317
     tls:
       insecure: true
+
+  # OTLP exporter - sends telemtery to an OTLP elastic apm endpoint
+  otlp/elastic_apm:
+    # Elastic APM server https endpoint without the "https://" prefix
+    endpoint: "${env:ELASTIC_APM_SERVER_ENDPOINT}"
+    tls:
+      insecure: true
+    # headers:
+    #   # Elastic APM Server secret token
+    #   Authorization: "Bearer ${env:ELASTIC_APM_SECRET_TOKEN}" 
+  
+  otlp/dash0:
+    endpoint: "ingress.us-west-2.aws.dash0.com:4317"
+    tls:
+      insecure: false
+    headers:
+      Authorization: "Bearer auth_uPbyf1XkiclCTALKB7YsniymdTBcUAXB"
+  
   # debug exporter - for debugging purposes
   debug:
     verbosity: detailed
@@ -83,8 +101,8 @@ exporters:
     endpoint: http://host.docker.internal:9200
     headers:
       Authorization: "ApiKey ${OTEL_ELASTIC_API_KEY}"
-    # auth:
-    #   authenticator: basicauth
+    auth:
+      authenticator: basicauth
       # api_key: ${ELASTIC_API_KEY} # UjlLSE41c0JkUHNuTXliTlA1Wjg6YVBUazdTbUpDUVdDNm82QURDODRZZw==
     mapping:
       mode: otel
@@ -109,16 +127,15 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [elasticsearch]
+      exporters: [otlp/elastic_apm, otlp/dash0] #debug,elasticsearch,
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch, attributes, filter]
-      exporters: [otlp]
+      exporters: [otlp/jaeger, otlp/elastic_apm, otlp/dash0] #elasticsearch
     metrics:
       receivers: [otlp]
       processors: [batch]
-      exporters: [prometheus] #debug
-
+      exporters: [prometheus, otlp/elastic_apm, otlp/dash0] #debug
   telemetry:
     # logs:
     #   level: debug

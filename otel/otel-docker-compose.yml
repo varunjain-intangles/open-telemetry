@@ -78,8 +78,12 @@ services:
     environment:
       - GOGC=80
       - OTEL_ELASTIC_API_KEY=V2d3Z1FKc0J1elNvZEtlSEVvTE46SnFzZHdTRWVOdEU0RDhyVERDOXZNZw==
+      - ELASTIC_APM_SERVER_ENDPOINT=host.docker.internal:8200
+      # - ELASTIC_APM_SECRET_TOKEN=
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+    # docker.elastic.co/apm/apm-server:7.17.9
     
 networks:
   default:
